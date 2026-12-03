@@ -127,6 +127,9 @@ void HeavyFlavBaseProducer::begin_file() {
     out_.branch("LHEScaleWeight", std::vector<float>{});
     out_.branch("LHEPdfWeight", std::vector<float>{});
   }
+  if (config_.include_ps_weights) {
+    out_.branch("PSWeight", std::vector<float>{});
+  }
   pu_weight_producer_->begin_file(out_);
 
   constexpr std::string_view fatjet_float_variables[]{
@@ -347,6 +350,11 @@ void HeavyFlavBaseProducer::fill_base_event_info(Event &event, JmeVariation vari
   if (config_.include_lhe_weights && event.is_mc() && variation == JmeVariation::Nominal) {
     out_.fill("LHEScaleWeight", event.vector<float>("LHEScaleWeight"));
     out_.fill("LHEPdfWeight", event.vector<float>("LHEPdfWeight"));
+  }
+  if (config_.include_ps_weights) {
+    out_.fill("PSWeight", event.is_mc() && variation == JmeVariation::Nominal && event.has_physical_branch("PSWeight")
+                             ? event.vector<float>("PSWeight")
+                             : std::vector<float>{});
   }
   pu_weight_producer_->fill(event, out_);
 }
