@@ -3,6 +3,8 @@
 #include "nano/producers/HeavyFlavBaseProducer.h"
 #include "nano/helpers/NloEWWeightProducer.h"
 
+#include <optional>
+
 namespace nano {
 
 class HeavyFlavZbbSampleProducer : public HeavyFlavBaseProducer {
@@ -20,6 +22,7 @@ protected:
 private:
   NloEWWeightProducer nlo_ew_weight_producer_;
   bool apply_xbb_cut_ = false;
+  std::optional<double> globalpart_xbb_min_;
 
 };
 

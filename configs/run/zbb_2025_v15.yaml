@@ -42,4 +42,5 @@ additional_read_branches:
 channels:
   zbb:
     apply_xbb_cut: false  # Optional loose cut xbb discriminator; disabled by default.
+    globalpart_xbb_min: "off"  # Data only; set a threshold such as 0.975 for fj_1.
     nlo_ewk_payload_dir: data/k-factors  # TODO: Check whether changes are needed when adapting to Run 2.

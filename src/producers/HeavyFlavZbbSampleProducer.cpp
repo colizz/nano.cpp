@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 namespace nano {
@@ -27,6 +28,8 @@ namespace nano {
  * - When channels.zbb.apply_xbb_cut is enabled (disabled by default), require
  *   the score-leading jet to pass GPT > 0.7, ParticleNetLegacy > 0.9, or
  *   Run-3 ParticleNet > 0.9. Missing discriminator inputs have value -999.
+ * - For v15 data, channels.zbb.globalpart_xbb_min optionally requires the
+ *   score-leading jet's GlobalParT3 Xbb/(Xbb+QCD) to exceed the given threshold.
  * - Store the highest-pT cleaned AK8 probe coordinates before Xbb ranking.
  * - Store the matched passHTTrig decision. Match within DeltaR < 0.4 and
  *   require jet pt > 400 GeV if Jet380 mass fires, or > 500 GeV for Jet500 only.
@@ -42,6 +45,16 @@ HeavyFlavZbbSampleProducer::HeavyFlavZbbSampleProducer(ProducerConfig config)
   const auto it = config_.channel_options.bools.find("apply_xbb_cut");
   if (it != config_.channel_options.bools.end()) {
     apply_xbb_cut_ = it->second;
+  }
+  const auto &options = config_.channel_options;
+  if (const auto setting = options.strings.find("globalpart_xbb_min");
+      setting != options.strings.end() && setting->second != "off") {
+    const auto threshold = options.numbers.find(setting->first);
+    if (config_.nano_version != "v15" || threshold == options.numbers.end() ||
+        !std::isfinite(threshold->second) || threshold->second < 0.0 || threshold->second > 1.0) {
+      throw std::runtime_error("channels.zbb.globalpart_xbb_min must be off or a threshold in [0, 1] for v15 data");
+    }
+    globalpart_xbb_min_ = threshold->second;
   }
 }
 
@@ -123,6 +136,9 @@ bool HeavyFlavZbbSampleProducer::analyze_variation(Event &event, const JmeEventR
     }
   }
   if (candidate == fatjets.end()) {
+    return false;
+  }
+  if (!event.is_mc() && globalpart_xbb_min_ && best_score <= *globalpart_xbb_min_) {
     return false;
   }
   const std::vector<ObjectView> selected{*candidate, candidate == fatjets.begin() ? fatjets[1] : fatjets[0]};

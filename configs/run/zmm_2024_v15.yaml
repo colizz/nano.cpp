@@ -32,6 +32,7 @@ additional_read_branches:
   - Muon_charge
   - Muon_highPtId
   - Muon_nTrackerLayers
+  - Muon_tkIsoId
 
 muon_corrections:
   payload_dir: /cvmfs/cms-griddata.cern.ch/cat/metadata/MUO
@@ -44,3 +45,9 @@ channels:
   zmm:
     require_fatjet: true  # Require a cleaned, muon-separated AK8 jet with pt > 200 GeV.
     nlo_ewk_payload_dir: data/k-factors  # TODO: Check whether changes are needed when adapting to Run 2.
+    # ID and isolation SF keys from the Z and HighPt payloads.
+    muon_loose_id_sf_key: NUM_LooseID_DEN_TrackerMuons
+    muon_high_pt_id_sf_key: NUM_TrkHighPtID_DEN_GlobalMuonProbes
+    muon_global_tracker_sf_key: NUM_GlobalMuons_DEN_TrackerMuonProbes
+    muon_iso_sf_key: NUM_probe_LooseRelTkIso_DEN_TrkHighPtProbes
+    muon_hlt_sf_key: NUM_Mu50_or_CascadeMu100_or_HighPtTkMu100_DEN_CutBasedIdTrkHighPt_and_TkIsoLoose

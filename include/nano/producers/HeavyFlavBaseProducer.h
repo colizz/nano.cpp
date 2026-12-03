@@ -50,7 +50,6 @@ struct MuonEraConfig {
   std::string scale_smearing_file = "muon_scalesmearing.json.gz";
   std::string sf_file = "muon_Z.json.gz";
   std::string high_pt_sf_file = "muon_HighPt.json.gz";
-  std::string trigger_efficiency_file;
 };
 
 struct JetVetoMapEraConfig {

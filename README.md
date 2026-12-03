@@ -68,15 +68,22 @@ The implemented channels are:
 - `minimal`: a lightweight boosted-AK8 stream that runs the shared lepton cleaning, JME, and fatjet preparation, then keeps the leading cleaned AK8 jet above the configured `channels.minimal.leading_fatjet_pt_min` threshold.
 - `qcd`: a dijet control region that retains the two leading cleaned AK8 jets and requires at least one qualified fatjet satisfying the soft-drop mass selection, with secondary-vertex matching enabled by default. The region is enriched in heavy-flavor QCD jets and provides gluon-enriched proxy samples for X->bb/cc calibration studies, including sfBDT-based methods.
 - `zbb`: a boosted dijet control region for Xbb tagging calibration. It selects the highest-Xbb AK8 candidate above 250 GeV and a second AK8 above 200 GeV, both with `|eta| < 2.5`. The Xbb threshold is optional. The matched trigger decision is stored in `passHTTrig`.
-- `zmm`: a boosted Z→μμ recoil control region that constrains the inclusive Z+jets cross section. It requires two opposite-sign muons, dimuon pT of at least 400 GeV and a 75–105 GeV mass window. The muon ID switches from Tight ID to tracker or global High-pT ID at 200 GeV. The matched trigger decision is stored in `passMuTrig`.
+- `zmm`: a boosted Z→μμ recoil control region that constrains the inclusive Z+jets cross section. It requires two opposite-sign muons, dimuon pT of at least 400 GeV and a 75–105 GeV mass window. Muons with corrected pT between 20 and 55 GeV must pass LooseID. From 55 GeV they must pass Tracker HighPtID and TkIsoLoose. The matched trigger decision is stored in `passMuTrig`.
 
 Both channels retain events regardless of the matched trigger decision. Zbb
 replaces the `fatjetHLTSF*` branches with `passHTTrig` and
 `trigger_probe_{pt,msd,gptmass_x2p}`. The probe coordinates describe the
 highest-pT cleaned AK8 jet before Xbb ranking in each JME variation.
 
-For Zmm MC, `muonHLTSF_source=3` identifies the direct SF approximation.
-It uses the per-muon trigger SF for one eligible muon and
+For Zmm MC, multiply `muonIDSF * muonIsoSF * muonHLTSF` into the event weight.
+`muonIDSF` includes LooseID below 55 GeV and the product of Tracker HighPtID
+and Global/Tracker reconstruction SFs from 55 GeV. `muonIsoSF` applies the
+TkIsoLoose SF to the high-pT legs. The run cards specify the payload keys.
+For older skims, pass the original weight expression to the plotter via
+`--weight 'genWeight*puWeight*nlo_ew_weight*l1PreFiringWeight*muonIDSF*muonHLTSF'`.
+
+`muonHLTSF_source=3` identifies the direct Tracker HighPt trigger SF approximation
+for the Mu50, CascadeMu100 and HighPtTkMu100 OR. It uses the per-muon SF for one eligible muon and
 `SF1 + SF2 - SF1*SF2` for two. The efficiency-stat output branches carry
 the nominal value for this source.
 
@@ -85,6 +92,17 @@ above 200 GeV by default. Set `channels.zmm.require_fatjet: false` in the run
 card, or pass `--set channels.zmm.require_fatjet=false`, to accept events without
 such a jet. In those events `fj_1_is_qualified` is false and fatjet branches
 retain their default values.
+
+For Zbb v15 data, `channels.zbb.globalpart_xbb_min` defaults to `"off"`.
+Pass `--set channels.zbb.globalpart_xbb_min=0.975` to require
+`fj_1_globalParT3_Xbb / (fj_1_globalParT3_Xbb + fj_1_globalParT3_QCD) > 0.975`.
+The optional `apply_xbb_cut` setting controls the existing three-tagger cut independently.
+
+For inclusive merged samples, `scripts/plots/plot_z_datamc.py` accepts
+`--channel zbb --xbb-wp MP,HP,VHP` for disjoint GlobalParT3 score bins
+`(0.95, 0.975]`, `(0.975, 0.99]`, and `(0.99, 1]`. Use
+`--channel zmm --require-fatjet` to filter both data and MC by `fj_1_is_qualified`.
+Pass the batch's `nominal` directories with `--data-dir` and `--mc-dir`.
 
 Main files:
 
