@@ -59,3 +59,9 @@ required_triggers:
   - HLT_PFHT780
   - HLT_PFHT890
   - HLT_PFHT1050
+
+# QCD-channel scalar options.
+channels:
+  qcd:
+    apply_sv_criteria: true
+    fill_sv: true

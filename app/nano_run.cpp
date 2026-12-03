@@ -3,7 +3,10 @@
 #include "nano/io/RootOutputFile.h"
 #include "nano/producers/HeavyFlavMinimalProducer.h"
 #include "nano/producers/HeavyFlavMuonSampleProducer.h"
+#include "nano/producers/HeavyFlavTrigSFProducer.h"
 #include "nano/producers/HeavyFlavQCDSampleProducer.h"
+#include "nano/producers/HeavyFlavZbbSampleProducer.h"
+#include "nano/producers/HeavyFlavZmmSampleProducer.h"
 
 #include "runtime_common.h"
 
@@ -36,7 +39,13 @@ bool parse_double_strict(const std::string &text, double &value) {
 nano::ChannelOptions parse_channel_options(const YAML::Node &settings, const std::string &channel) {
   nano::ChannelOptions options;
   const auto channels = settings["channels"];
-  const auto node = channels && channels.IsMap() ? channels[channel] : YAML::Node{};
+  if (!channels) {
+    return options;
+  }
+  if (!channels.IsMap()) {
+    throw std::runtime_error("channels must be a map");
+  }
+  const auto node = channels[channel];
   if (!node) {
     return options;
   }
@@ -113,7 +122,7 @@ CliOptions parse_args(int argc, char **argv) {
   }
 
   if (opts.input_files.empty() || opts.output_file.empty() || opts.config_file.empty()) {
-    throw std::runtime_error("Usage: nano_run --input-files <files> --output-file <out.root> --config <card.yaml> [--channel muon|minimal|qcd] [--num-events -1] [--run-data] [--variations nominal,jes_up,...] [--set key=value]. If omitted, --variations defaults to nominal.");
+    throw std::runtime_error("Usage: nano_run --input-files <files> --output-file <out.root> --config <card.yaml> [--channel muon|trigsf|minimal|qcd|zbb|zmm] [--num-events -1] [--run-data] [--variations nominal,jes_up,...,muon_smear_down] [--set key=value]. If omitted, --variations defaults to nominal.");
   }
   return opts;
 }
@@ -130,7 +139,8 @@ void validate_data_variations(const CliOptions &cli) {
   throw std::runtime_error("--run-data does not support JME variations. If --variations is used with --run-data, it must be the single value 'nominal'; otherwise omit --variations.");
 }
 
-nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &channel) {
+nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &channel,
+                                 const std::vector<std::string> &studied_triggers) {
   const auto validate_era_nano_version = [](const std::string &era, const std::string &nano_version) {
     if (nano_version != "v9" && nano_version != "v12" && nano_version != "v15") {
       throw std::runtime_error("nano_version must be one of: v9, v12, v15. Got: " + nano_version);
@@ -171,6 +181,9 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
     }
     if (type == "vec_uint16") {
       return nano::BranchType::kVecUInt16;
+    }
+    if (type == "vec_uint64") {
+      return nano::BranchType::kVecUInt64;
     }
     if (type == "vec_int16") {
       return nano::BranchType::kVecInt16;
@@ -219,18 +232,20 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
   // read_branches safety checks:
   // - Runtime cards should explicitly list every physical NanoAOD branch the
   //   channel reads.
-  // - required_triggers, stored_tagger_names, and optional LHEScaleWeight can
+  // - required_triggers, stored_tagger_names, and optional LHE weights can
   //   imply extra physical branches; auto-add them for backward compatibility,
   //   but warn so the card can be made explicit.
-  // - If LHEScaleWeight is listed while output.include_lhe_weights is disabled,
+  // - If LHE weights are listed while output.include_lhe_weights is disabled,
   //   remove it so a stale read_branches entry does not silently read an unused
   //   large vector branch.
   if (!config.include_lhe_weights) {
-    const auto old_size = config.read_branches.size();
-    config.read_branches.erase(std::remove(config.read_branches.begin(), config.read_branches.end(), "LHEScaleWeight"),
-                               config.read_branches.end());
-    if (config.read_branches.size() != old_size) {
-      std::cerr << "Warning: removing LHEScaleWeight from read_branches because output.include_lhe_weights is false.\n";
+    for (const auto *branch : {"LHEScaleWeight", "LHEPdfWeight"}) {
+      const auto old_size = config.read_branches.size();
+      config.read_branches.erase(std::remove(config.read_branches.begin(), config.read_branches.end(), branch),
+                                 config.read_branches.end());
+      if (config.read_branches.size() != old_size) {
+        std::cerr << "Warning: removing " << branch << " from read_branches because output.include_lhe_weights is false.\n";
+      }
     }
   }
   if (!config.include_ps_weights) {
@@ -255,6 +270,12 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
     }
     config.nano_branch_types[trigger] = nano::BranchType::kBool;
   }
+  for (const auto &trigger : studied_triggers) {
+    if (seen.insert(trigger).second) {
+      config.read_branches.push_back(trigger);
+    }
+    config.nano_branch_types[trigger] = nano::BranchType::kBool;
+  }
   for (const auto &tagger : config.tagger_names) {
     const auto branch_name = "FatJet_" + tagger;
     if (seen.insert(branch_name).second) {
@@ -262,10 +283,14 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
       config.read_branches.push_back(branch_name);
     }
   }
-  if (config.include_lhe_weights && seen.insert("LHEScaleWeight").second) {
-    std::cerr << "Warning: adding missing branch LHEScaleWeight to read_branches because output.include_lhe_weights is true. "
-                 "Please list it explicitly in read_branches.\n";
-    config.read_branches.push_back("LHEScaleWeight");
+  if (config.include_lhe_weights) {
+    for (const auto *branch : {"LHEScaleWeight", "LHEPdfWeight"}) {
+      if (seen.insert(branch).second) {
+        std::cerr << "Warning: adding missing branch " << branch << " to read_branches because output.include_lhe_weights is true. "
+                     "Please list it explicitly in read_branches.\n";
+        config.read_branches.push_back(branch);
+      }
+    }
   }
   if (config.include_ps_weights && seen.insert("PSWeight").second) {
     std::cerr << "Warning: adding missing branch PSWeight to read_branches because output.include_ps_weights is true. "
@@ -354,7 +379,48 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
   return config;
 }
 
-std::unique_ptr<nano::HeavyFlavBaseProducer> make_producer(const nano::ProducerConfig &config) {
+nano::ZmmMuonCorrections parse_zmm_muon_corrections(const YAML::Node &settings) {
+  nano::ZmmMuonCorrections corrections;
+  if (settings["muon_corrections"]) {
+    const auto node = settings["muon_corrections"];
+    corrections.payload_dir = node["payload_dir"].as<std::string>();
+    corrections.smearing_file = node["smearing_file"].as<std::string>();
+    if (node["smearing_tool"]) {
+      corrections.smearing_tool = node["smearing_tool"].as<std::string>();
+    }
+    for (const auto &item : node["campaigns"]) {
+      auto &campaign = corrections.campaigns[item.first.as<std::string>()];
+      campaign.payload_subdir = item.second["payload_subdir"].as<std::string>();
+      if (const auto value = item.second["version"]) {
+        campaign.version = value.as<std::string>();
+      }
+      if (const auto value = item.second["scale_smearing_file"]) {
+        campaign.scale_smearing_file = value.as<std::string>();
+      }
+      if (const auto value = item.second["sf_file"]) {
+        campaign.sf_file = value.as<std::string>();
+      }
+      if (const auto value = item.second["high_pt_sf_file"]) {
+        campaign.high_pt_sf_file = value.as<std::string>();
+      }
+    }
+  }
+  return corrections;
+}
+
+std::unique_ptr<nano::HeavyFlavBaseProducer> make_producer(const nano::ProducerConfig &config,
+                                                          const YAML::Node &settings,
+                                                          const std::vector<std::string> &studied_triggers,
+                                                          const std::vector<nano::JmeVariation> &variations) {
+  if (config.channel == "trigsf") {
+    return std::make_unique<nano::HeavyFlavTrigSFProducer>(config, studied_triggers);
+  }
+  if (config.channel == "zbb") {
+    return std::make_unique<nano::HeavyFlavZbbSampleProducer>(config);
+  }
+  if (config.channel == "zmm") {
+    return std::make_unique<nano::HeavyFlavZmmSampleProducer>(config, parse_zmm_muon_corrections(settings), variations);
+  }
   if (config.channel == "muon") {
     return std::make_unique<nano::HeavyFlavMuonSampleProducer>(config);
   }
@@ -396,10 +462,19 @@ std::vector<std::string> process_one_file_variations(const std::string &input_fi
     throw std::runtime_error("Missing tree " + cli.tree_name + " in " + input_file);
   }
 
-  const auto config = make_config(settings, cli.channel);
+  const auto studied_triggers = nano::runtime::yaml_string_list(settings, "studied_triggers");
+  const auto config = make_config(settings, cli.channel, studied_triggers);
+  if (config.include_lhe_weights && !cli.run_data &&
+      std::find(variations.begin(), variations.end(), nano::JmeVariation::Nominal) != variations.end()) {
+    for (const auto *branch : {"LHEPdfWeight", "LHEScaleWeight"}) {
+      if (!tree->GetBranch(branch)) {
+        throw std::runtime_error("Missing required nominal MC LHE branch " + std::string(branch) + " in " + input_file);
+      }
+    }
+  }
   const auto lumi_mask = cli.run_data ? std::make_unique<nano::runtime::LumiMask>(nano::runtime::LumiMask::from_file(data_lumi_mask_path(settings, config)))
                                       : nullptr;
-  auto producer_base = make_producer(config);
+  auto producer_base = make_producer(config, settings, studied_triggers, variations);
   auto *producer = producer_base.get();
   producer->begin_file();
 
@@ -443,7 +518,13 @@ std::vector<std::string> process_one_file_variations(const std::string &input_fi
 
   std::vector<std::string> output_files;
   for (auto &item : outputs) {
-    nano::runtime::copy_filtered_runs_tree(*input, item.output->file(), item.selected_lumis);
+    // MC normalization is defined by all generated events, even for an empty
+    // selected output or a variation that accepts no event from this file.
+    if (cli.run_data) {
+      nano::runtime::copy_filtered_runs_tree(*input, item.output->file(), item.selected_lumis);
+    } else {
+      nano::runtime::copy_selected_tree(*input, item.output->file(), "Runs");
+    }
     nano::runtime::copy_filtered_luminosity_blocks_tree(*input, item.output->file(), item.selected_lumis);
     item.output->write();
     std::cout << "input=" << input_file << " processed=" << entry_list.size() << " accepted=" << item.accepted

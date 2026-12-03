@@ -17,6 +17,22 @@
 
 namespace nano {
 
+/*
+ * Shared object selection and event weights
+ * - Build loose cleaning leptons with pt > 10 GeV, |dxy| < 0.05 cm,
+ *   |dz| < 0.2 cm and mini-isolation < 0.4: electrons require |eta| < 2.5
+ *   and the version-specific no-iso MVA WP90; muons require |eta| < 2.4
+ *   and looseId. These collections do not impose an event lepton veto.
+ * - After each JME variation, require AK8 pt > 200 GeV, AK4 pt > 25 GeV,
+ *   |eta| < 2.4 and the version-specific jet ID. Clean AK8/AK4 jets against
+ *   loose leptons with DeltaR >= jet_cone_size_/0.4 and sort by corrected pt.
+ * - Channel producers impose the event selection. MET filters and jet-veto
+ *   map results are stored as flags here rather than used as event vetoes.
+ * - Store genWeight and correction weights separately. With LHE output enabled
+ *   (the default), copy LHEScaleWeight/LHEPdfWeight for nominal MC.
+ *   Data and other variations receive empty vectors.
+ */
+
 namespace {
 
 template <typename T>
@@ -79,7 +95,6 @@ void prepare_raw_kinematics(Event &event, std::string_view object_name) {
 HeavyFlavBaseProducer::HeavyFlavBaseProducer(ProducerConfig config) : config_(std::move(config)) {
   jme_corrector_ = std::make_unique<JetMETCorrector>(config_);
   pu_weight_producer_ = std::make_unique<PuWeightProducer>(config_);
-  top_pt_weight_producer_ = std::make_unique<TopPtWeightProducer>(config_.era);
   fatjet_gen_matching_ = std::make_unique<FatjetGenMatching>();
 }
 
@@ -111,12 +126,12 @@ void HeavyFlavBaseProducer::begin_file() {
   out_.branch("genWeight", 1.0f);
   if (config_.include_lhe_weights) {
     out_.branch("LHEScaleWeight", std::vector<float>{});
+    out_.branch("LHEPdfWeight", std::vector<float>{});
   }
   if (config_.include_ps_weights) {
     out_.branch("PSWeight", std::vector<float>{});
   }
   pu_weight_producer_->begin_file(out_);
-  top_pt_weight_producer_->begin_file(out_);
 
   constexpr std::string_view fatjet_float_variables[]{
       "pt", "eta", "phi", "mass", "rawpt", "sdmass", "sdmass_uncorrected",
@@ -182,7 +197,7 @@ std::vector<BranchSpec> HeavyFlavBaseProducer::default_schema(const ProducerConf
   };
 
   for (const auto &branch : config.read_branches) {
-    add_branch(branch, true);
+    add_branch(branch, branch.rfind("TrigObj_", 0) != 0);
   }
   return specs;
 }
@@ -231,6 +246,7 @@ void HeavyFlavBaseProducer::select_leptons(Event &event) const {
 // freshly constructed FatJet handles can still read those common attributes
 // while using the current variation's corrected pt/mass extras.
 void HeavyFlavBaseProducer::apply_jme_and_select_jets(Event &event, const JmeEventResult &jme_result, JmeVariation variation) const {
+  const float fatjet_abs_eta_max = config_.channel == "zbb" ? 2.5f : 2.4f;
   jme_corrector_->apply_event(event, jme_result, variation);
 
   auto fatjets = event.collection(fatjet_name_).objects();
@@ -253,7 +269,8 @@ void HeavyFlavBaseProducer::apply_jme_and_select_jets(Event &event, const JmeEve
   }
 
   fatjets = filter_objects(sort_by_pt(std::move(fatjets)), [&](const auto &fj) {
-    return fj.pt() > 200.0f && std::abs(fj.eta()) < 2.4f && pass_jet_id(fj, config_.nano_version, false);
+    return fj.pt() > 200.0f && std::abs(fj.eta()) < fatjet_abs_eta_max &&
+           pass_jet_id(fj, config_.nano_version, false);
   });
   ak4jets = filter_objects(sort_by_pt(std::move(ak4jets)), [&](const auto &jet) {
     return jet.pt() > 25.0f && std::abs(jet.eta()) < 2.4f && pass_jet_id(jet, config_.nano_version, true);
@@ -295,8 +312,8 @@ void HeavyFlavBaseProducer::load_gen_history(Event &event, std::vector<ObjectVie
 
 // Reset and fill event-level output shared by all heavy-flavour channels:
 // identifiers, era/lumi labels, MET filters, L1 prefiring, lepton count, HT,
-// corrected MET, generator weight, optional LHE weights, PU weights, and top-pt
-// weights. LHE weights are copied only to the nominal output stream because the
+// corrected MET, generator weight, optional LHE weights, and PU weights.
+// LHE weights are copied only to the nominal output stream because the
 // same input vector would otherwise be duplicated across every JME variation.
 void HeavyFlavBaseProducer::fill_base_event_info(Event &event, JmeVariation variation) {
   out_.reset();
@@ -331,10 +348,9 @@ void HeavyFlavBaseProducer::fill_base_event_info(Event &event, JmeVariation vari
   out_.fill("metphi", event.get<float>("met_phi"));
   out_.fill("jetVetoFlag", event.has("jetVetoFlag") ? event.get<std::int32_t>("jetVetoFlag") : std::int32_t{-99});
   out_.fill("genWeight", event.is_mc() ? event.scalar<float>("genWeight") : 1.0f);
-  if (config_.include_lhe_weights) {
-    out_.fill("LHEScaleWeight", variation == JmeVariation::Nominal && event.has_physical_branch("LHEScaleWeight")
-                                    ? event.vector<float>("LHEScaleWeight")
-                                    : std::vector<float>{});
+  if (config_.include_lhe_weights && event.is_mc() && variation == JmeVariation::Nominal) {
+    out_.fill("LHEScaleWeight", event.vector<float>("LHEScaleWeight"));
+    out_.fill("LHEPdfWeight", event.vector<float>("LHEPdfWeight"));
   }
   if (config_.include_ps_weights) {
     out_.fill("PSWeight", event.is_mc() && variation == JmeVariation::Nominal && event.has_physical_branch("PSWeight")
@@ -342,7 +358,6 @@ void HeavyFlavBaseProducer::fill_base_event_info(Event &event, JmeVariation vari
                              : std::vector<float>{});
   }
   pu_weight_producer_->fill(event, out_);
-  top_pt_weight_producer_->fill(event, out_);
 }
 
 // Fill one selected fatjet slot. Values come from the JME-corrected fatjet and

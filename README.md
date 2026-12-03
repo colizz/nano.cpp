@@ -55,8 +55,7 @@ In practice this means:
   - attach linked subjets to a given fatjet: `fj.set("subjets", linked_subjets);`
 - Channel producers are plain C++ event loops. In the main `analyze()` function, use `return false` to veto an event.
 - A YAML card in `configs/run/` contains all information to guide the run.
-- Corrections use modern correctionlib payloads where possible. JEC and MET corrections build on the
-  [CMSJMECalculators](https://gitlab.cern.ch/cms-analysis/general/CMSJMECalculators) project.
+- Corrections use modern correctionlib payloads where possible. JEC and MET corrections build on the [CMSJMECalculators](https://gitlab.cern.ch/cms-analysis/general/CMSJMECalculators) project.
 
 You do not need to write this code or worry about C++ syntax; agents will fill in the implementation, and you only need to review it.
 
@@ -65,8 +64,43 @@ You do not need to write this code or worry about C++ syntax; agents will fill i
 The implemented channels are:
 
 - `muon`: a heavy-flavour muon control region targeting semileptonic ttbar-like phase space, enriched in boosted top/W jets.
+- `trigsf`: a semileptonic ttbar control region for measuring boosted AK8 event-level trigger efficiencies and data/MC scale factors.
 - `minimal`: a lightweight boosted-AK8 stream that runs the shared lepton cleaning, JME, and fatjet preparation, then keeps the leading cleaned AK8 jet above the configured `channels.minimal.leading_fatjet_pt_min` threshold.
 - `qcd`: a dijet control region that retains the two leading cleaned AK8 jets and requires at least one qualified fatjet satisfying the soft-drop mass selection, with secondary-vertex matching enabled by default. The region is enriched in heavy-flavor QCD jets and provides gluon-enriched proxy samples for X->bb/cc calibration studies, including sfBDT-based methods.
+- `zbb`: a boosted dijet control region for Xbb tagging calibration. It selects the highest-Xbb AK8 candidate above 250 GeV and a second AK8 above 200 GeV, both with `|eta| < 2.5`. The Xbb threshold is optional. The matched trigger decision is stored in `passHTTrig`.
+- `zmm`: a boosted Z→μμ recoil control region that constrains the inclusive Z+jets cross section. It requires two opposite-sign muons, dimuon pT of at least 400 GeV and a 75–105 GeV mass window. Muons with corrected pT between 20 and 55 GeV must pass LooseID. From 55 GeV they must pass Tracker HighPtID and TkIsoLoose. The matched trigger decision is stored in `passMuTrig`.
+
+Both channels retain events regardless of the matched trigger decision. Zbb
+replaces the `fatjetHLTSF*` branches with `passHTTrig` and
+`trigger_probe_{pt,msd,gptmass_x2p}`. The probe coordinates describe the
+highest-pT cleaned AK8 jet before Xbb ranking in each JME variation.
+
+For Zmm MC, multiply `muonIDSF * muonIsoSF * muonHLTSF` into the event weight.
+`muonIDSF` includes LooseID below 55 GeV and the product of Tracker HighPtID
+and Global/Tracker reconstruction SFs from 55 GeV. `muonIsoSF` applies the
+TkIsoLoose SF to the high-pT legs. The run cards specify the payload keys.
+
+`muonHLTSF_source=3` identifies the direct Tracker HighPt trigger SF approximation
+for the Mu50, CascadeMu100 and HighPtTkMu100 OR. It uses the per-muon SF for one eligible muon and
+`SF1 + SF2 - SF1*SF2` for two. The efficiency-stat output branches carry
+the nominal value for this source.
+
+The Zmm channel requires a cleaned, muon-separated AK8 jet with corrected pT
+above 200 GeV by default. Set `channels.zmm.require_fatjet: false` in the run
+card, or pass `--set channels.zmm.require_fatjet=false`, to accept events without
+such a jet. In those events `fj_1_is_qualified` is false and fatjet branches
+retain their default values.
+
+For Zbb v15 data, `channels.zbb.globalpart_xbb_min` defaults to `"off"`.
+Pass `--set channels.zbb.globalpart_xbb_min=0.975` to require
+`fj_1_globalParT3_Xbb / (fj_1_globalParT3_Xbb + fj_1_globalParT3_QCD) > 0.975`.
+The optional `apply_xbb_cut` setting controls the existing three-tagger cut independently.
+
+For Zbb data/MC comparisons, compute the score as
+`fj_1_globalParT3_Xbb / (fj_1_globalParT3_Xbb + fj_1_globalParT3_QCD)`
+and apply the same score bins to both samples, for example
+`(0.95, 0.975]`, `(0.975, 0.99]`, and `(0.99, 1]`. For a Zmm recoil-jet
+comparison with inclusive skims, require `fj_1_is_qualified` in both samples.
 
 Main files:
 
@@ -133,7 +167,25 @@ Useful options:
 --variations nominal,jes_up,jes_down
 ```
 
-`--variations` takes a comma-separated list and writes one ROOT file per requested variation. Supported JME names currently include `nominal`, `jes_up`, `jes_down`, `jer_up`, `jer_down`, `met_up`, and `met_down`.
+`output.include_lhe_weights` defaults to `false`. Enabling it copies both `LHEPdfWeight` and
+`LHEScaleWeight` as float vectors in nominal outputs. Their lengths are stored
+by the vectors themselves. Non-nominal outputs retain empty vectors, and the
+disabled setting omits both branches and their physical input reads. Data contain
+empty vectors. Nominal MC missing either source branch fails before producing
+outputs, including when no events pass the skim. Vector lengths are copied from
+the source without an era-specific PDF/scale prescription.
+`output.include_ps_weights` copies the full `PSWeight` vector when present in
+nominal MC, with empty vectors for data, other variations, or files without
+the branch. The 2024 and 2025 Zbb and Zmm run cards enable this option.
+The full input `Runs` tree is copied into each MC output for normalization,
+including when the skim selects no events.
+
+In Zbb and Zmm, `lheVpt` copies the NanoAOD `LHE_Vpt` value. Some hadronic
+W/Z samples store zero in this branch. A zero is replaced by the pT of the
+unique W or Z in `LHEPart` when available. Data and inputs without
+`LHE_Vpt` use `-1`.
+
+`--variations` takes a comma-separated list and writes one ROOT file per requested variation. Supported names are `nominal`, `jes_up`, `jes_down`, `jer_up`, `jer_down`, `met_up`, `met_down`, `muon_scale_up`, `muon_scale_down`, `muon_smear_up`, and `muon_smear_down`.
 
 ## Run Validation
 
