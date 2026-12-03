@@ -5,6 +5,7 @@
 #include "nano/helpers/FatjetGenMatching.h"
 #include "nano/helpers/JetMETCorrector.h"
 #include "nano/helpers/PuWeightProducer.h"
+#include "nano/helpers/TopPtWeightProducer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,9 @@ void HeavyFlavBaseProducer::begin_file() {
     out_.branch("LHEScaleWeight", std::vector<float>{});
     out_.branch("LHEPdfWeight", std::vector<float>{});
   }
+  if (config_.include_ps_weights) {
+    out_.branch("PSWeight", std::vector<float>{});
+  }
   pu_weight_producer_->begin_file(out_);
 
   constexpr std::string_view fatjet_float_variables[]{
@@ -241,8 +245,8 @@ void HeavyFlavBaseProducer::select_leptons(Event &event) const {
 // extras are attached to the event by object index in analyze_common(), so
 // freshly constructed FatJet handles can still read those common attributes
 // while using the current variation's corrected pt/mass extras.
-void HeavyFlavBaseProducer::apply_jme_and_select_jets(Event &event, const JmeEventResult &jme_result, JmeVariation variation,
-                                                     float fatjet_abs_eta_max) const {
+void HeavyFlavBaseProducer::apply_jme_and_select_jets(Event &event, const JmeEventResult &jme_result, JmeVariation variation) const {
+  const float fatjet_abs_eta_max = config_.channel == "zbb" ? 2.5f : 2.4f;
   jme_corrector_->apply_event(event, jme_result, variation);
 
   auto fatjets = event.collection(fatjet_name_).objects();
@@ -347,6 +351,11 @@ void HeavyFlavBaseProducer::fill_base_event_info(Event &event, JmeVariation vari
   if (config_.include_lhe_weights && event.is_mc() && variation == JmeVariation::Nominal) {
     out_.fill("LHEScaleWeight", event.vector<float>("LHEScaleWeight"));
     out_.fill("LHEPdfWeight", event.vector<float>("LHEPdfWeight"));
+  }
+  if (config_.include_ps_weights) {
+    out_.fill("PSWeight", event.is_mc() && variation == JmeVariation::Nominal && event.has_physical_branch("PSWeight")
+                             ? event.vector<float>("PSWeight")
+                             : std::vector<float>{});
   }
   pu_weight_producer_->fill(event, out_);
 }

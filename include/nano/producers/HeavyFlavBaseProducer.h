@@ -17,6 +17,7 @@ namespace nano {
 
 class JetMETCorrector;
 class PuWeightProducer;
+class TopPtWeightProducer;
 class FatjetGenMatching;
 
 struct JmeObjectConfig {
@@ -44,19 +45,10 @@ struct PuEraConfig {
   std::string correction_key;
 };
 
-struct MuonEraConfig {
-  std::string payload_subdir;
-  std::string version = "latest";
-  std::string scale_smearing_file = "muon_scalesmearing.json.gz";
-  std::string sf_file = "muon_Z.json.gz";
-  std::string high_pt_sf_file = "muon_HighPt.json.gz";
-};
-
 struct JetVetoMapEraConfig {
   std::string payload_subdir;
   std::string correction_key;
 };
-
 
 struct BTagConfig {
   std::string branch;
@@ -79,9 +71,7 @@ struct ProducerConfig {
   std::string nano_version = "v15";
   std::string preselection;
   ChannelOptions channel_options;
-  std::vector<JmeVariation> requested_variations{JmeVariation::Nominal};
   std::vector<std::string> required_triggers;
-  std::vector<std::string> studied_triggers;
   std::vector<std::string> read_branches;
   std::unordered_map<std::string, BranchType> nano_branch_types;
   std::vector<std::string> tagger_names;
@@ -97,15 +87,12 @@ struct ProducerConfig {
   std::unordered_map<std::string, JmeEraConfig> jme_eras;
   std::string pu_payload_dir;
   std::unordered_map<std::string, PuEraConfig> pu_eras;
-  std::string muon_payload_dir;
-  std::string muon_smearing_file;
-  std::string muon_smearing_tool = "stdflat";
-  std::unordered_map<std::string, MuonEraConfig> muon_eras;
   bool jet_veto_map_enabled = false;
   std::string jet_veto_map_payload_dir;
   std::string jet_veto_map_type = "jetvetomap";
   std::unordered_map<std::string, JetVetoMapEraConfig> jet_veto_map_eras;
-  bool include_lhe_weights = true;
+  bool include_lhe_weights = false;
+  bool include_ps_weights = false;
   // Output details only; subjets required for reconstruction/selection stay active.
   bool fill_subjet_info = true;
 };
@@ -129,8 +116,7 @@ protected:
   virtual std::size_t output_fatjet_count() const { return 1U; }
   void prepare_common_objects(Event &event) const;
   void select_leptons(Event &event) const;
-  void apply_jme_and_select_jets(Event &event, const JmeEventResult &jme_result, JmeVariation variation,
-                                 float fatjet_abs_eta_max = 2.4f) const;
+  void apply_jme_and_select_jets(Event &event, const JmeEventResult &jme_result, JmeVariation variation) const;
   void load_gen_history(Event &event, std::vector<ObjectView> &fatjets) const;
   void fill_base_event_info(Event &event, JmeVariation variation);
   void fill_fatjet_info(Event &event, const std::vector<ObjectView> &fatjets, std::size_t fatjet_index);
@@ -142,6 +128,7 @@ protected:
   std::string genfatjet_name_ = "GenJetAK8";
   std::unique_ptr<JetMETCorrector> jme_corrector_;
   std::unique_ptr<PuWeightProducer> pu_weight_producer_;
+  std::unique_ptr<TopPtWeightProducer> top_pt_weight_producer_;
   std::unique_ptr<FatjetGenMatching> fatjet_gen_matching_;
   OutputModel out_;
 };

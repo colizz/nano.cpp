@@ -12,9 +12,25 @@
 
 namespace nano {
 
+struct MuonEraConfig {
+  std::string payload_subdir;
+  std::string version = "latest";
+  std::string scale_smearing_file = "muon_scalesmearing.json.gz";
+  std::string sf_file = "muon_Z.json.gz";
+  std::string high_pt_sf_file = "muon_HighPt.json.gz";
+};
+
+struct ZmmMuonCorrections {
+  std::string payload_dir;
+  std::string smearing_file;
+  std::string smearing_tool = "stdflat";
+  std::unordered_map<std::string, MuonEraConfig> campaigns;
+};
+
 class HeavyFlavZmmSampleProducer : public HeavyFlavBaseProducer {
 public:
-  explicit HeavyFlavZmmSampleProducer(ProducerConfig config);
+  HeavyFlavZmmSampleProducer(ProducerConfig config, const ZmmMuonCorrections &corrections,
+                             std::vector<JmeVariation> variations);
 
   void begin_file() override;
   bool analyze(Event &event) override;
@@ -28,6 +44,7 @@ private:
   };
 
   NloEWWeightProducer nlo_ew_weight_producer_;
+  std::vector<JmeVariation> requested_variations_;
   void select_muons(Event &event, JmeVariation variation);
   MuonWeights muon_weights(const std::vector<ObjectView> &muons) const;
   MuonVariationsCalculator::result_t compute_muon_momenta(

@@ -7,7 +7,7 @@ namespace nano {
 
 class HeavyFlavTrigSFProducer : public HeavyFlavBaseProducer {
 public:
-  explicit HeavyFlavTrigSFProducer(ProducerConfig config);
+  HeavyFlavTrigSFProducer(ProducerConfig config, std::vector<std::string> studied_triggers);
 
   void begin_file() override;
   bool analyze(Event &event) override;
@@ -16,6 +16,7 @@ public:
 
 private:
   void select_trigger_jets(Event &event) const;
+  std::vector<std::string> studied_triggers_;
   TopPtWeightProducer top_pt_weight_producer_;
 };
 

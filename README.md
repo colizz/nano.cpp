@@ -79,8 +79,6 @@ For Zmm MC, multiply `muonIDSF * muonIsoSF * muonHLTSF` into the event weight.
 `muonIDSF` includes LooseID below 55 GeV and the product of Tracker HighPtID
 and Global/Tracker reconstruction SFs from 55 GeV. `muonIsoSF` applies the
 TkIsoLoose SF to the high-pT legs. The run cards specify the payload keys.
-For older skims, pass the original weight expression to the plotter via
-`--weight 'genWeight*puWeight*nlo_ew_weight*l1PreFiringWeight*muonIDSF*muonHLTSF'`.
 
 `muonHLTSF_source=3` identifies the direct Tracker HighPt trigger SF approximation
 for the Mu50, CascadeMu100 and HighPtTkMu100 OR. It uses the per-muon SF for one eligible muon and
@@ -98,11 +96,11 @@ Pass `--set channels.zbb.globalpart_xbb_min=0.975` to require
 `fj_1_globalParT3_Xbb / (fj_1_globalParT3_Xbb + fj_1_globalParT3_QCD) > 0.975`.
 The optional `apply_xbb_cut` setting controls the existing three-tagger cut independently.
 
-For inclusive merged samples, `scripts/plots/plot_z_datamc.py` accepts
-`--channel zbb --xbb-wp MP,HP,VHP` for disjoint GlobalParT3 score bins
-`(0.95, 0.975]`, `(0.975, 0.99]`, and `(0.99, 1]`. Use
-`--channel zmm --require-fatjet` to filter both data and MC by `fj_1_is_qualified`.
-Pass the batch's `nominal` directories with `--data-dir` and `--mc-dir`.
+For Zbb data/MC comparisons, compute the score as
+`fj_1_globalParT3_Xbb / (fj_1_globalParT3_Xbb + fj_1_globalParT3_QCD)`
+and apply the same score bins to both samples, for example
+`(0.95, 0.975]`, `(0.975, 0.99]`, and `(0.99, 1]`. For a Zmm recoil-jet
+comparison with inclusive skims, require `fj_1_is_qualified` in both samples.
 
 Main files:
 
@@ -169,13 +167,16 @@ Useful options:
 --variations nominal,jes_up,jes_down
 ```
 
-`output.include_lhe_weights` defaults to `true` for every year and channel and copies both `LHEPdfWeight` and
+`output.include_lhe_weights` defaults to `false`. Enabling it copies both `LHEPdfWeight` and
 `LHEScaleWeight` as float vectors in nominal outputs. Their lengths are stored
 by the vectors themselves. Non-nominal outputs retain empty vectors, and the
 disabled setting omits both branches and their physical input reads. Data contain
 empty vectors. Nominal MC missing either source branch fails before producing
 outputs, including when no events pass the skim. Vector lengths are copied from
 the source without an era-specific PDF/scale prescription.
+`output.include_ps_weights` copies the full `PSWeight` vector when present in
+nominal MC, with empty vectors for data, other variations, or files without
+the branch. The 2024 and 2025 Zbb and Zmm run cards enable this option.
 The full input `Runs` tree is copied into each MC output for normalization,
 including when the skim selects no events.
 

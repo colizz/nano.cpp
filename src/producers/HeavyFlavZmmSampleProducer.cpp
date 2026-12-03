@@ -91,27 +91,28 @@ std::size_t muon_variation_index(JmeVariation variation) {
 
 }  // namespace
 
-HeavyFlavZmmSampleProducer::HeavyFlavZmmSampleProducer(ProducerConfig config)
+HeavyFlavZmmSampleProducer::HeavyFlavZmmSampleProducer(ProducerConfig config, const ZmmMuonCorrections &corrections,
+                                                       std::vector<JmeVariation> variations)
     : HeavyFlavBaseProducer([&config] {
         config.channel = "zmm";
         return config;
       }()),
-      nlo_ew_weight_producer_(config_) {
+      nlo_ew_weight_producer_(config_), requested_variations_(std::move(variations)) {
   const auto campaign_key = config_.era + "_NanoAOD" + config_.nano_version;
-  const auto campaign_entry = config_.muon_eras.find(campaign_key);
-  if (campaign_entry == config_.muon_eras.end()) {
+  const auto campaign_entry = corrections.campaigns.find(campaign_key);
+  if (campaign_entry == corrections.campaigns.end()) {
     throw std::runtime_error("Missing muon correction campaign: " + campaign_key);
   }
   const auto &campaign = campaign_entry->second;
-  const auto payload_dir = config_.muon_payload_dir + "/" + campaign.payload_subdir + "/" + campaign.version;
+  const auto payload_dir = corrections.payload_dir + "/" + campaign.payload_subdir + "/" + campaign.version;
   const auto scale_smearing_file = payload_dir + "/" + campaign.scale_smearing_file;
   const auto add_systematics = std::any_of(
-      config_.requested_variations.begin(), config_.requested_variations.end(),
+      requested_variations_.begin(), requested_variations_.end(),
       [](JmeVariation variation) { return muon_variation_index(variation) != 0U; });
   if (std::filesystem::exists(scale_smearing_file)) {
     mc_muon_calculator_ = std::make_unique<MuonVariationsCalculator>(MuonVariationsCalculator::create(
-        scale_smearing_file, add_systematics, true, config_.muon_smearing_file,
-        config_.muon_smearing_tool));
+        scale_smearing_file, add_systematics, true, corrections.smearing_file,
+        corrections.smearing_tool));
     data_muon_calculator_ = std::make_unique<MuonVariationsCalculator>(MuonVariationsCalculator::create(scale_smearing_file,
         false, false, "", ""));
   }
@@ -280,7 +281,7 @@ bool HeavyFlavZmmSampleProducer::analyze_common(Event &event) {
   event.set("muon_variations", std::move(variations));
 
   bool passes_any_variation = false;
-  for (const auto variation : config_.requested_variations) {
+  for (const auto variation : requested_variations_) {
     const auto muon_variation = muon_selection_variation(variation);
     const auto indices_key = "muon_indices_" + std::string(variation_name(muon_variation));
     if (!event.has(indices_key)) {

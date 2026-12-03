@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace nano {
 
@@ -25,11 +26,12 @@ namespace nano {
  * - Copy studied_triggers under their original names without selecting on them.
  */
 
-HeavyFlavTrigSFProducer::HeavyFlavTrigSFProducer(ProducerConfig config)
+HeavyFlavTrigSFProducer::HeavyFlavTrigSFProducer(ProducerConfig config, std::vector<std::string> studied_triggers)
     : HeavyFlavBaseProducer([&config] {
         config.channel = "trigsf";
         return config;
       }()),
+      studied_triggers_(std::move(studied_triggers)),
       top_pt_weight_producer_(config_.era) {
   if (config_.required_triggers.empty()) {
     throw std::runtime_error("trigsf requires a reference trigger in required_triggers");
@@ -55,14 +57,14 @@ void HeavyFlavTrigSFProducer::begin_file() {
     out_.branch("fj_1_gptmass_x2p", 0.0f);
     out_.branch("fj_1_gptmass_generic", 0.0f);
   }
-  for (const auto &trigger : config_.studied_triggers) {
+  for (const auto &trigger : studied_triggers_) {
     out_.branch(trigger, false);
   }
 }
 
 bool HeavyFlavTrigSFProducer::analyze_common(Event &event) {
   // A missing studied path must not masquerade as a failed trigger decision.
-  for (const auto &trigger : config_.studied_triggers) {
+  for (const auto &trigger : studied_triggers_) {
     if (!event.has_physical_branch(trigger)) {
       throw std::runtime_error("Missing studied trigger branch: " + trigger);
     }
@@ -176,7 +178,7 @@ bool HeavyFlavTrigSFProducer::analyze_variation(Event &event, const JmeEventResu
   out_.fill("muon_eta", mu.eta());
   out_.fill("muon_pfRelIso04", mu.get<float>("pfRelIso04_all"));
   out_.fill("nAK8", n_ak8);
-  for (const auto &trigger : config_.studied_triggers) {
+  for (const auto &trigger : studied_triggers_) {
     out_.fill(trigger, event.scalar<bool>(trigger));
   }
   return true;

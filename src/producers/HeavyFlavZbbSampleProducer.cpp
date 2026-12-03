@@ -121,7 +121,7 @@ bool HeavyFlavZbbSampleProducer::analyze_common(Event &event) {
 // output for accepted events. Nominal and each requested variation use the
 // same cached discriminator and generator-level weights.
 bool HeavyFlavZbbSampleProducer::analyze_variation(Event &event, const JmeEventResult &jme_result, JmeVariation variation) {
-  apply_jme_and_select_jets(event, jme_result, variation, 2.5f);
+  apply_jme_and_select_jets(event, jme_result, variation);
   const auto &fatjets = event.get<std::vector<ObjectView>>("fatjets");
   if (fatjets.size() < 2U) {
     return false;

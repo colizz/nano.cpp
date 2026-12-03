@@ -139,7 +139,8 @@ void validate_data_variations(const CliOptions &cli) {
   throw std::runtime_error("--run-data does not support JME variations. If --variations is used with --run-data, it must be the single value 'nominal'; otherwise omit --variations.");
 }
 
-nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &channel) {
+nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &channel,
+                                 const std::vector<std::string> &studied_triggers) {
   const auto validate_era_nano_version = [](const std::string &era, const std::string &nano_version) {
     if (nano_version != "v9" && nano_version != "v12" && nano_version != "v15") {
       throw std::runtime_error("nano_version must be one of: v9, v12, v15. Got: " + nano_version);
@@ -207,7 +208,6 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
   config.preselection = settings["preselection"].as<std::string>();
   config.channel_options = parse_channel_options(settings, channel);
   config.required_triggers = nano::runtime::yaml_string_list(settings, "required_triggers");
-  config.studied_triggers = nano::runtime::yaml_string_list(settings, "studied_triggers");
 
   const auto catalogue = settings["nano_branches"][config.nano_version]["trees"]["Events"]["branches"];
   if (!catalogue) {
@@ -224,6 +224,9 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
   }
   if (settings["output"] && settings["output"]["include_lhe_weights"]) {
     config.include_lhe_weights = settings["output"]["include_lhe_weights"].as<bool>();
+  }
+  if (settings["output"] && settings["output"]["include_ps_weights"]) {
+    config.include_ps_weights = settings["output"]["include_ps_weights"].as<bool>();
   }
 
   // read_branches safety checks:
@@ -245,6 +248,14 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
       }
     }
   }
+  if (!config.include_ps_weights) {
+    const auto old_size = config.read_branches.size();
+    config.read_branches.erase(std::remove(config.read_branches.begin(), config.read_branches.end(), "PSWeight"),
+                               config.read_branches.end());
+    if (config.read_branches.size() != old_size) {
+      std::cerr << "Warning: removing PSWeight from read_branches because output.include_ps_weights is false.\n";
+    }
+  }
   if (!settings["stored_tagger_names"]) {
     throw std::runtime_error("Missing stored_tagger_names list in config");
   }
@@ -259,7 +270,7 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
     }
     config.nano_branch_types[trigger] = nano::BranchType::kBool;
   }
-  for (const auto &trigger : config.studied_triggers) {
+  for (const auto &trigger : studied_triggers) {
     if (seen.insert(trigger).second) {
       config.read_branches.push_back(trigger);
     }
@@ -280,6 +291,11 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
         config.read_branches.push_back(branch);
       }
     }
+  }
+  if (config.include_ps_weights && seen.insert("PSWeight").second) {
+    std::cerr << "Warning: adding missing branch PSWeight to read_branches because output.include_ps_weights is true. "
+                 "Please list it explicitly in read_branches.\n";
+    config.read_branches.push_back("PSWeight");
   }
   for (const auto &branch_name : config.read_branches) {
     if (config.nano_branch_types.count(branch_name) != 0U) {
@@ -346,30 +362,6 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
         item.second["correction_key"].as<std::string>(),
     };
   }
-  if (settings["muon_corrections"]) {
-    const auto node = settings["muon_corrections"];
-    config.muon_payload_dir = node["payload_dir"].as<std::string>();
-    config.muon_smearing_file = node["smearing_file"].as<std::string>();
-    if (node["smearing_tool"]) {
-      config.muon_smearing_tool = node["smearing_tool"].as<std::string>();
-    }
-    for (const auto &item : node["campaigns"]) {
-      auto &campaign = config.muon_eras[item.first.as<std::string>()];
-      campaign.payload_subdir = item.second["payload_subdir"].as<std::string>();
-      if (const auto value = item.second["version"]) {
-        campaign.version = value.as<std::string>();
-      }
-      if (const auto value = item.second["scale_smearing_file"]) {
-        campaign.scale_smearing_file = value.as<std::string>();
-      }
-      if (const auto value = item.second["sf_file"]) {
-        campaign.sf_file = value.as<std::string>();
-      }
-      if (const auto value = item.second["high_pt_sf_file"]) {
-        campaign.high_pt_sf_file = value.as<std::string>();
-      }
-    }
-  }
   if (settings["jet_veto_map"]) {
     const auto node = settings["jet_veto_map"];
     config.jet_veto_map_enabled = node["enabled"] ? node["enabled"].as<bool>() : false;
@@ -387,15 +379,47 @@ nano::ProducerConfig make_config(const YAML::Node &settings, const std::string &
   return config;
 }
 
-std::unique_ptr<nano::HeavyFlavBaseProducer> make_producer(const nano::ProducerConfig &config) {
+nano::ZmmMuonCorrections parse_zmm_muon_corrections(const YAML::Node &settings) {
+  nano::ZmmMuonCorrections corrections;
+  if (settings["muon_corrections"]) {
+    const auto node = settings["muon_corrections"];
+    corrections.payload_dir = node["payload_dir"].as<std::string>();
+    corrections.smearing_file = node["smearing_file"].as<std::string>();
+    if (node["smearing_tool"]) {
+      corrections.smearing_tool = node["smearing_tool"].as<std::string>();
+    }
+    for (const auto &item : node["campaigns"]) {
+      auto &campaign = corrections.campaigns[item.first.as<std::string>()];
+      campaign.payload_subdir = item.second["payload_subdir"].as<std::string>();
+      if (const auto value = item.second["version"]) {
+        campaign.version = value.as<std::string>();
+      }
+      if (const auto value = item.second["scale_smearing_file"]) {
+        campaign.scale_smearing_file = value.as<std::string>();
+      }
+      if (const auto value = item.second["sf_file"]) {
+        campaign.sf_file = value.as<std::string>();
+      }
+      if (const auto value = item.second["high_pt_sf_file"]) {
+        campaign.high_pt_sf_file = value.as<std::string>();
+      }
+    }
+  }
+  return corrections;
+}
+
+std::unique_ptr<nano::HeavyFlavBaseProducer> make_producer(const nano::ProducerConfig &config,
+                                                          const YAML::Node &settings,
+                                                          const std::vector<std::string> &studied_triggers,
+                                                          const std::vector<nano::JmeVariation> &variations) {
   if (config.channel == "trigsf") {
-    return std::make_unique<nano::HeavyFlavTrigSFProducer>(config);
+    return std::make_unique<nano::HeavyFlavTrigSFProducer>(config, studied_triggers);
   }
   if (config.channel == "zbb") {
     return std::make_unique<nano::HeavyFlavZbbSampleProducer>(config);
   }
   if (config.channel == "zmm") {
-    return std::make_unique<nano::HeavyFlavZmmSampleProducer>(config);
+    return std::make_unique<nano::HeavyFlavZmmSampleProducer>(config, parse_zmm_muon_corrections(settings), variations);
   }
   if (config.channel == "muon") {
     return std::make_unique<nano::HeavyFlavMuonSampleProducer>(config);
@@ -438,8 +462,8 @@ std::vector<std::string> process_one_file_variations(const std::string &input_fi
     throw std::runtime_error("Missing tree " + cli.tree_name + " in " + input_file);
   }
 
-  auto config = make_config(settings, cli.channel);
-  config.requested_variations = variations;
+  const auto studied_triggers = nano::runtime::yaml_string_list(settings, "studied_triggers");
+  const auto config = make_config(settings, cli.channel, studied_triggers);
   if (config.include_lhe_weights && !cli.run_data &&
       std::find(variations.begin(), variations.end(), nano::JmeVariation::Nominal) != variations.end()) {
     for (const auto *branch : {"LHEPdfWeight", "LHEScaleWeight"}) {
@@ -450,7 +474,7 @@ std::vector<std::string> process_one_file_variations(const std::string &input_fi
   }
   const auto lumi_mask = cli.run_data ? std::make_unique<nano::runtime::LumiMask>(nano::runtime::LumiMask::from_file(data_lumi_mask_path(settings, config)))
                                       : nullptr;
-  auto producer_base = make_producer(config);
+  auto producer_base = make_producer(config, settings, studied_triggers, variations);
   auto *producer = producer_base.get();
   producer->begin_file();
 

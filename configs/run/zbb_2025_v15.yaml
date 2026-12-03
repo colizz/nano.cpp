@@ -17,6 +17,7 @@ required_triggers:
 # Output only the selected tagger scores; keep reconstruction inputs intact.
 output:
   fill_subjet_info: false
+  include_ps_weights: true
 
 stored_tagger_names:
   # GlobalParT3
@@ -35,6 +36,7 @@ additional_read_branches:
   - TrigObj_eta
   - TrigObj_phi
   - TrigObj_filterBits
+  - PSWeight
   - LHE_Vpt
   - LHEPart_pdgId
   - LHEPart_pt

@@ -25,8 +25,6 @@ add_library(nanoaodtools_cpp
   src/helpers/FatjetGenMatching.cpp
   src/helpers/JetMETCorrector.cpp
   src/helpers/JmeVariation.cpp
-  src/helpers/MuonTriggerSF.cpp
-  src/helpers/MuonCorrector.cpp
   src/helpers/NloEWWeightProducer.cpp
   src/helpers/PuWeightProducer.cpp
   src/helpers/TopPtWeightProducer.cpp

@@ -14,12 +14,25 @@
 #   --set channels.minimal.leading_fatjet_pt_min=500
 #   --set btag.v15.2024.medium=0.13
 
-# Output defaults shared by every channel and year.
+# Channel-specific scalar options. Runtime cards can override entries under
+# their own channel, and producers read them through ProducerConfig::channel_options.
+channels:
+  minimal:
+    leading_fatjet_pt_min: 400.0
+  qcd:
+    mode: qcd # qcd or higgs_signal
+    apply_sv_criteria: auto
+    fill_sv: true
+
+# Output-level optional branches. Keep large vector branches disabled by
+# default and enable them in a channel card or with `--set` when needed.
 output:
-  # Preserve both LHEPdfWeight and LHEScaleWeight in nominal MC. Source vector
-  # lengths are retained. Data and non-nominal outputs contain empty vectors.
-  # Missing source branches in nominal MC are an error, including empty skims.
-  include_lhe_weights: true
+  # Copy the input `LHEScaleWeight` vector into nominal output. This is useful
+  # for MC validation or scale-envelope studies. If enabled for data or an input
+  # without the branch, the output branch is present and filled with an empty
+  # vector.
+  include_lhe_weights: false
+  include_ps_weights: false
   # Register and fill subjet detail branches.
   fill_subjet_info: true
 
@@ -211,7 +224,7 @@ jec:
         algo: AK4PFPuppi
         jec_tag_mc: Summer23Prompt23_V4_MC
         jec_tag_data: Summer23Prompt23_V4_DATA
-        jer_tag_mc: Summer23Prompt23_RunCv1234_JRV2_MC
+        jer_tag_mc: Summer23Prompt23_RunCv1234_JRV3_MC
       fatjet:
         algo: AK8PFPuppi
         jec_tag_mc: inherit
@@ -232,7 +245,7 @@ jec:
         algo: AK4PFPuppi
         jec_tag_mc: Summer23BPixPrompt23_V4_MC
         jec_tag_data: Summer23BPixPrompt23_V4_DATA
-        jer_tag_mc: Summer23BPixPrompt23_RunD_JRV2_MC
+        jer_tag_mc: Summer23BPixPrompt23_RunD_JRV3_MC
       fatjet:
         algo: AK8PFPuppi
         jec_tag_mc: inherit
